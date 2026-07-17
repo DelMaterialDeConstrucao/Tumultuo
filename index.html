@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Tumultuo — organize áreas e rotas de entrega em um mapa simples."
+    />
+    <meta name="theme-color" content="#101312" />
+    <title>Tumultuo - Visualizador de Rotas</title>
+    <link rel="icon" href="favicon.ico" />
+    <link rel="preconnect" href="https://unpkg.com" />
+    <link rel="preconnect" href="https://a.basemaps.cartocdn.com" />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Tumultuo — início">
+          <span class="brand-mark" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+          <span>
+            <strong>Tumultuo</strong>
+            <small>Mapa de entregas</small>
+          </span>
+        </a>
+
+        <div class="global-search" id="globalSearch">
+          <label class="global-search-field" for="globalSearchInput">
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input
+              id="globalSearchInput"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Buscar bairro, rua ou endereço…"
+              aria-label="Buscar bairro, rua ou endereço"
+              aria-autocomplete="list"
+              aria-controls="searchResults"
+              aria-expanded="false"
+            />
+            <kbd>Ctrl F</kbd>
+            <span class="search-spinner" id="searchSpinner" aria-hidden="true" hidden></span>
+          </label>
+          <div class="search-popover" id="searchPopover" hidden>
+            <div class="search-results" id="searchResults" role="listbox" aria-label="Resultados da busca"></div>
+            <p class="search-help"><span>↑↓ para visitar</span><span>Enter para adicionar</span><span>Esc para fechar</span></p>
+          </div>
+        </div>
+
+        <div class="origin-summary" id="originSummary">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>
+            <small>Ponto de partida</small>
+            <strong id="originLabel">Ainda não definido</strong>
+          </span>
+          <button class="text-button" id="changeOriginButton" type="button">Alterar</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="sidebar" aria-label="Painel de entregas">
+          <div class="sidebar-scroll">
+            <section class="intro-section">
+              <p class="eyebrow">Planejamento de entregas</p>
+              <!--<h1>Onde vamos<br /><em>entregar?</em></h1>-->
+              <p class="intro-copy">
+                Marque as regiões atendidas e monte sua rota endereço por endereço.
+              </p>
+            </section>
+
+            <section class="panel-section" aria-labelledby="areasTitle">
+              <div class="section-heading">
+                <span class="step-number">01</span>
+                <div>
+                  <h2 id="areasTitle">Áreas de entrega</h2>
+                  <p>Separe vários bairros por vírgula.</p>
+                </div>
+              </div>
+              <form id="neighborhoodForm" class="input-composer">
+                <label class="sr-only" for="neighborhoodInput">Bairros</label>
+                <input
+                  id="neighborhoodInput"
+                  name="neighborhoods"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Ex.: Centro, Vila Caraípe"
+                  required
+                />
+                <button class="icon-button primary" type="submit" aria-label="Adicionar bairros">
+                  <span aria-hidden="true">+</span>
+                </button>
+              </form>
+              <div id="neighborhoodList" class="chip-list" aria-live="polite"></div>
+            </section>
+
+            <section class="panel-section" aria-labelledby="stopsTitle">
+              <div class="section-heading">
+                <span class="step-number">02</span>
+                <div>
+                  <h2 id="stopsTitle">Paradas da rota</h2>
+                  <p>Adicione os dados de cada entrega.</p>
+                </div>
+              </div>
+
+              <form id="addressForm" class="address-form">
+                <div class="form-row wide-narrow">
+                  <label>
+                    <span>Rua / avenida</span>
+                    <input name="street" type="text" autocomplete="street-address" placeholder="Av. Pres. Getúlio Vargas" required />
+                  </label>
+                  <label>
+                    <span>Número</span>
+                    <input name="number" type="text" inputmode="numeric" placeholder="120" required />
+                  </label>
+                </div>
+                <div class="form-row">
+                  <label>
+                    <span>Bairro</span>
+                    <input name="neighborhood" type="text" autocomplete="address-level3" placeholder="Centro" required />
+                  </label>
+                  <label>
+                    <span>Cidade</span>
+                    <input id="cityInput" name="city" type="text" autocomplete="address-level2" placeholder="Sua cidade" required />
+                  </label>
+                </div>
+                <button class="add-address-button" type="submit">
+                  <span id="addressSubmitLabel">Adicionar endereço</span>
+                  <span aria-hidden="true">↗</span>
+                </button>
+                <button class="cancel-edit-button" id="cancelAddressEditButton" type="button" hidden>Cancelar edição</button>
+              </form>
+
+              <div class="list-toolbar" id="addressToolbar" hidden>
+                <span id="addressCount">0 paradas</span>
+                <div class="list-toolbar-actions">
+                  <button class="archive-link" id="archiveAllAddressesButton" type="button">Arquivar todas</button>
+                  <button class="danger-link" id="clearAddressesButton" type="button">Limpar todas</button>
+                </div>
+              </div>
+              <button
+                class="grouping-control is-active"
+                id="routeGroupingButton"
+                type="button"
+                aria-pressed="true"
+                hidden
+              >
+                <span class="grouping-control-icon" aria-hidden="true">⌘</span>
+                <span class="grouping-control-copy">
+                  <strong>Agrupamento automático</strong>
+                  <small id="routeGroupingSummary">Organizando por direção e proximidade</small>
+                </span>
+                <span class="grouping-switch" aria-hidden="true"><span></span></span>
+              </button>
+              <ol id="addressList" class="address-list" aria-live="polite"></ol>
+              <div class="empty-state" id="addressEmptyState">
+                <span aria-hidden="true">⌁</span>
+                <p>Sua rota ainda está vazia.</p>
+                <small>Os endereços adicionados aparecerão aqui.</small>
+              </div>
+            </section>
+
+            <section class="panel-section history-section" id="historySection" aria-labelledby="historyTitle" hidden>
+              <div class="section-heading">
+                <span class="step-number">03</span>
+                <div>
+                  <h2 id="historyTitle">Histórico</h2>
+                  <p>Entregas arquivadas para consulta e auditoria.</p>
+                </div>
+              </div>
+              <div class="list-toolbar history-toolbar">
+                <span id="historyCount">0 registros</span>
+                <small>Clique para ver no mapa</small>
+              </div>
+              <ol id="historyList" class="history-list" aria-live="polite"></ol>
+            </section>
+          </div>
+
+          <footer class="sidebar-footer">
+            <span>Por <strong>Del Material de Construção</strong></span>
+            <span class="footer-dot"></span>
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">Dados abertos</a>
+          </footer>
+        </aside>
+
+        <section class="map-panel" aria-label="Mapa das entregas">
+          <div id="map"></div>
+          <aside class="neighborhood-order-overlay" id="neighborhoodOrderOverlay" aria-labelledby="neighborhoodOrderTitle" hidden>
+            <div class="neighborhood-order-heading">
+              <div>
+                <small>Separação dos pedidos</small>
+                <strong id="neighborhoodOrderTitle">Ordem dos bairros</strong>
+              </div>
+              <span id="neighborhoodOrderSummary">0 entregas</span>
+            </div>
+            <ol class="neighborhood-order-list" id="neighborhoodOrderList" aria-live="polite"></ol>
+          </aside>
+          <div class="map-top-controls">
+            <button class="map-action" id="shareMapButton" type="button" aria-label="Compartilhar rotas e bairros ativos" title="Copiar link das rotas e bairros ativos">
+              <span aria-hidden="true">⇧</span>
+              <span>Compartilhar</span>
+            </button>
+            <button class="map-action" id="fitMapButton" type="button" title="Enquadrar todos os pontos">
+              <span aria-hidden="true">⌗</span>
+              <span>Ver tudo</span>
+            </button>
+            <button class="map-action" id="locateButton" type="button" title="Usar minha localização atual">
+              <span aria-hidden="true">◎</span>
+              <span>Minha posição</span>
+            </button>
+          </div>
+          <div class="route-card" id="routeCard" hidden>
+            <div class="route-card-icon" aria-hidden="true">↗</div>
+            <div>
+              <small id="routeCardLabel">Rota estimada</small>
+              <strong id="routeDistance">—</strong>
+              <span id="routeDuration">—</span>
+            </div>
+          </div>
+          <div class="map-hint" id="mapHint" hidden>
+            <span>Defina o ponto de partida clicando no mapa</span>
+            <button type="button" id="cancelMapPickButton" aria-label="Cancelar">×</button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="modal-backdrop" id="originModal" role="dialog" aria-modal="true" aria-labelledby="originModalTitle" hidden>
+      <div class="modal-card">
+        <button class="modal-close" id="originModalClose" type="button" aria-label="Fechar" hidden>×</button>
+        <span class="modal-icon" aria-hidden="true">◎</span>
+        <p class="eyebrow">Antes de começar</p>
+        <h2 id="originModalTitle">Defina seu ponto de partida</h2>
+        <p>Usaremos este local como início da rota. Ele ficará salvo somente neste navegador.</p>
+        <div class="modal-actions">
+          <button class="modal-primary" id="useLocationButton" type="button">
+            <span aria-hidden="true">⌖</span>
+            Usar minha localização
+          </button>
+          <button class="modal-secondary" id="pickOnMapButton" type="button">Escolher no mapa</button>
+        </div>
+        <p class="privacy-note">Salva somente neste navegador; mapa, buscas e rotas usam serviços baseados em OpenStreetMap.</p>
+      </div>
+    </div>
+
+    <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script src="app.js"></script>
+  </body>
+</html>
